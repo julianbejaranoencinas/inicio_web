@@ -32,11 +32,19 @@ interface AppLink {
   icon: string;
 }
 
+interface ColorPalette {
+  id: string;
+  name: string;
+  light: { bg: string; primary: string; soft: string; text: string };
+  dark: { bg: string; primary: string; soft: string; text: string };
+}
+
 // ============================================
-// DATOS INICIALES
+// DATOS INICIALES Y PALETAS (sin tonos rosados)
 // ============================================
 const STORAGE_KEYS = {
   theme: "home_theme",
+  palette: "home_last_palette",
   name: "home_user_name",
   scriptUrl: "home_apps_script_url",
   scriptToken: "home_apps_script_token",
@@ -44,32 +52,86 @@ const STORAGE_KEYS = {
   events: "home_events",
 };
 
+const COLOR_PALETTES: ColorPalette[] = [
+  {
+    id: "oceano",
+    name: "Océano",
+    light: { bg: "#f3f6fc", primary: "#2563eb", soft: "#e0ebff", text: "#ffffff" },
+    dark: { bg: "#0f141c", primary: "#60a5fa", soft: "rgba(96, 165, 250, 0.18)", text: "#0b1120" },
+  },
+  {
+    id: "esmeralda",
+    name: "Esmeralda",
+    light: { bg: "#f1f8f5", primary: "#047857", soft: "#d1fae5", text: "#ffffff" },
+    dark: { bg: "#0e1714", primary: "#34d399", soft: "rgba(52, 211, 153, 0.18)", text: "#0b1120" },
+  },
+  {
+    id: "turquesa",
+    name: "Turquesa",
+    light: { bg: "#f0f9f8", primary: "#0f766e", soft: "#ccfbf1", text: "#ffffff" },
+    dark: { bg: "#0d1717", primary: "#2dd4bf", soft: "rgba(45, 212, 191, 0.18)", text: "#0b1120" },
+  },
+  {
+    id: "cian",
+    name: "Cian",
+    light: { bg: "#f0f8fb", primary: "#0e7490", soft: "#cffafe", text: "#ffffff" },
+    dark: { bg: "#0d161b", primary: "#22d3ee", soft: "rgba(34, 211, 238, 0.18)", text: "#0b1120" },
+  },
+  {
+    id: "indigo",
+    name: "Índigo",
+    light: { bg: "#f3f4fc", primary: "#4f46e5", soft: "#e0e7ff", text: "#ffffff" },
+    dark: { bg: "#10131e", primary: "#818cf8", soft: "rgba(129, 140, 248, 0.18)", text: "#0b1120" },
+  },
+  {
+    id: "ambar",
+    name: "Ámbar",
+    light: { bg: "#fbf8f1", primary: "#b45309", soft: "#fef3c7", text: "#ffffff" },
+    dark: { bg: "#17140e", primary: "#fbbf24", soft: "rgba(251, 191, 36, 0.18)", text: "#0b1120" },
+  },
+  {
+    id: "terracota",
+    name: "Terracota",
+    light: { bg: "#fbf5f1", primary: "#c2410c", soft: "#ffedd5", text: "#ffffff" },
+    dark: { bg: "#18120f", primary: "#fb923c", soft: "rgba(251, 146, 60, 0.18)", text: "#0b1120" },
+  },
+  {
+    id: "bosque",
+    name: "Bosque",
+    light: { bg: "#f4f7ef", primary: "#4d7c0f", soft: "#ecfccb", text: "#ffffff" },
+    dark: { bg: "#12160d", primary: "#a3e635", soft: "rgba(163, 230, 53, 0.18)", text: "#0b1120" },
+  },
+  {
+    id: "grafito",
+    name: "Grafito",
+    light: { bg: "#f4f6f8", primary: "#334155", soft: "#e2e8f0", text: "#ffffff" },
+    dark: { bg: "#11151b", primary: "#cbd5e1", soft: "rgba(203, 213, 225, 0.18)", text: "#0b1120" },
+  },
+  {
+    id: "cobalto",
+    name: "Cobalto",
+    light: { bg: "#f1f6fc", primary: "#1d4ed8", soft: "#dbeafe", text: "#ffffff" },
+    dark: { bg: "#0d131d", primary: "#38bdf8", soft: "rgba(56, 189, 248, 0.18)", text: "#0b1120" },
+  },
+];
+
+// Colores para avatares de correo y eventos (sin tonos rosados)
+const SENDER_COLORS = [
+  "#2563eb", "#047857", "#0f766e", "#0e7490",
+  "#4f46e5", "#b45309", "#c2410c", "#4d7c0f",
+];
+
 const DEFAULT_APPS: AppLink[] = [
   { id: "gmail", name: "Gmail", url: "https://mail.google.com", icon: "✉️" },
   { id: "youtube", name: "YouTube", url: "https://youtube.com", icon: "▶️" },
   { id: "drive", name: "Drive", url: "https://drive.google.com", icon: "📁" },
-  {
-    id: "calendar",
-    name: "Calendar",
-    url: "https://calendar.google.com",
-    icon: "📅",
-  },
-  {
-    id: "whatsapp",
-    name: "WhatsApp",
-    url: "https://web.whatsapp.com",
-    icon: "💬",
-  },
+  { id: "calendar", name: "Calendar", url: "https://calendar.google.com", icon: "📅" },
+  { id: "whatsapp", name: "WhatsApp", url: "https://web.whatsapp.com", icon: "💬" },
   { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com", icon: "🤖" },
   { id: "github", name: "GitHub", url: "https://github.com", icon: "💻" },
   { id: "maps", name: "Maps", url: "https://maps.google.com", icon: "🗺️" },
   { id: "docs", name: "Docs", url: "https://docs.google.com", icon: "📝" },
-  {
-    id: "spotify",
-    name: "Spotify",
-    url: "https://open.spotify.com",
-    icon: "🎵",
-  },
+  { id: "spotify", name: "Spotify", url: "https://open.spotify.com", icon: "🎵" },
   { id: "notion", name: "Notion", url: "https://www.notion.so", icon: "📓" },
   { id: "keep", name: "Keep", url: "https://keep.google.com", icon: "💡" },
 ];
@@ -112,42 +174,26 @@ const DEMO_EMAILS: EmailItem[] = [
     subject: "Tu mix semanal ya está listo",
     preview: "Descubre nuevas canciones según lo que escuchas...",
     date: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-    color: "#16a34a",
+    color: "#047857",
     unread: false,
   },
 ];
 
 const MONTH_NAMES = [
-  "Enero",
-  "Febrero",
-  "Marzo",
-  "Abril",
-  "Mayo",
-  "Junio",
-  "Julio",
-  "Agosto",
-  "Septiembre",
-  "Octubre",
-  "Noviembre",
-  "Diciembre",
+  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
 ];
 
 const WEEKDAYS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sa", "Do"];
 
-const SENDER_COLORS = [
-  "#2563eb",
-  "#dc2626",
-  "#16a34a",
-  "#d97706",
-  "#7c3aed",
-  "#0891b2",
-  "#db2777",
-  "#4f46e5",
-];
-
 // ============================================
 // UTILIDADES
 // ============================================
+function pickRandomPalette(excludeId?: string | null): ColorPalette {
+  const pool = excludeId ? COLOR_PALETTES.filter((p) => p.id !== excludeId) : COLOR_PALETTES;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
 function makeId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
@@ -184,23 +230,12 @@ function formatEmailDate(dateStr: string): string {
   if (Number.isNaN(date.getTime())) return "";
 
   const now = new Date();
-  const startToday = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate()
-  ).getTime();
-  const startDate = new Date(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate()
-  ).getTime();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
   const diffDays = Math.round((startToday - startDate) / (1000 * 60 * 60 * 24));
 
   if (diffDays <= 0) {
-    return date.toLocaleTimeString("es-ES", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return date.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
   }
   if (diffDays === 1) return "Ayer";
   if (diffDays < 7) {
@@ -215,9 +250,7 @@ function resolveSafeUrl(raw: string): string | null {
   if (/^https?:\/\//i.test(value)) {
     try {
       const parsed = new URL(value);
-      return parsed.protocol === "http:" || parsed.protocol === "https:"
-        ? parsed.toString()
-        : null;
+      return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : null;
     } catch {
       return null;
     }
@@ -242,22 +275,8 @@ function getInitialEvents(): CalendarEvent[] {
   if (saved) return saved;
   const today = getTodayKey();
   return [
-    {
-      id: "ev-1",
-      dateKey: today,
-      time: "10:00",
-      title: "Revisar pendientes del día",
-      color: "#2563eb",
-      source: "local",
-    },
-    {
-      id: "ev-2",
-      dateKey: today,
-      time: "16:00",
-      title: "Tiempo de estudio / proyecto",
-      color: "#16a34a",
-      source: "local",
-    },
+    { id: "ev-1", dateKey: today, time: "10:00", title: "Revisar pendientes del día", color: "#2563eb", source: "local" },
+    { id: "ev-2", dateKey: today, time: "16:00", title: "Tiempo de estudio / proyecto", color: "#047857", source: "local" },
   ];
 }
 
@@ -265,32 +284,14 @@ function getInitialEvents(): CalendarEvent[] {
 // ICONOS SVG
 // ============================================
 const SearchIcon = () => (
-  <svg
-    width="19"
-    height="19"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <circle cx="11" cy="11" r="8" />
     <path d="m21 21-4.35-4.35" />
   </svg>
 );
 
 const MicIcon = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <rect x="9" y="2" width="6" height="11" rx="3" />
     <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
     <line x1="12" y1="19" x2="12" y2="22" />
@@ -298,32 +299,14 @@ const MicIcon = () => (
 );
 
 const MailIcon = () => (
-  <svg
-    width="19"
-    height="19"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <rect x="2" y="4" width="20" height="16" rx="2" />
     <path d="m22 7-10 6L2 7" />
   </svg>
 );
 
 const CalendarIcon = () => (
-  <svg
-    width="19"
-    height="19"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <rect x="3" y="4" width="18" height="18" rx="2" />
     <line x1="16" y1="2" x2="16" y2="6" />
     <line x1="8" y1="2" x2="8" y2="6" />
@@ -332,16 +315,7 @@ const CalendarIcon = () => (
 );
 
 const AppsIcon = () => (
-  <svg
-    width="19"
-    height="19"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <rect x="3" y="3" width="7" height="7" rx="1.5" />
     <rect x="14" y="3" width="7" height="7" rx="1.5" />
     <rect x="3" y="14" width="7" height="7" rx="1.5" />
@@ -350,142 +324,70 @@ const AppsIcon = () => (
 );
 
 const RefreshIcon = ({ spinning }: { spinning?: boolean }) => (
-  <svg
-    className={spinning ? "spin" : ""}
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg className={spinning ? "spin" : ""} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M21 12a9 9 0 1 1-2.64-6.36" />
     <polyline points="21 3 21 9 15 9" />
   </svg>
 );
 
+const PaletteIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+    <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+    <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+    <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+    <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+  </svg>
+);
+
 const SettingsIcon = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <circle cx="12" cy="12" r="3" />
     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
   </svg>
 );
 
 const SunIcon = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <circle cx="12" cy="12" r="4" />
     <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
   </svg>
 );
 
 const MoonIcon = () => (
-  <svg
-    width="17"
-    height="17"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
   </svg>
 );
 
 const ChevronLeft = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <polyline points="15 18 9 12 15 6" />
   </svg>
 );
 
 const ChevronRight = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <polyline points="9 18 15 12 9 6" />
   </svg>
 );
 
 const CloseIcon = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <line x1="18" y1="6" x2="6" y2="18" />
     <line x1="6" y1="6" x2="18" y2="18" />
   </svg>
 );
 
 const EditIcon = () => (
-  <svg
-    width="15"
-    height="15"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M12 20h9" />
     <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
   </svg>
 );
 
 const TrashIcon = () => (
-  <svg
-    width="14"
-    height="14"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <polyline points="3 6 5 6 21 6" />
     <path d="M19 6l-1 14H6L5 6" />
     <path d="M10 11v6M14 11v6" />
@@ -498,17 +400,16 @@ const TrashIcon = () => (
 export default function App() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Tema y perfil
+  // Tema, paleta aleatoria y perfil
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.theme);
     if (saved === "light" || saved === "dark") return saved;
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   });
-  const [userName, setUserName] = useState(
-    () => localStorage.getItem(STORAGE_KEYS.name) || ""
+  const [palette, setPalette] = useState<ColorPalette>(() =>
+    pickRandomPalette(localStorage.getItem(STORAGE_KEYS.palette))
   );
+  const [userName, setUserName] = useState(() => localStorage.getItem(STORAGE_KEYS.name) || "");
   const [nameInput, setNameInput] = useState(userName);
 
   // Reloj
@@ -527,12 +428,8 @@ export default function App() {
 
   // Configuración Apps Script
   const [showSettings, setShowSettings] = useState(false);
-  const [scriptUrl, setScriptUrl] = useState(
-    () => localStorage.getItem(STORAGE_KEYS.scriptUrl) || ""
-  );
-  const [scriptToken, setScriptToken] = useState(
-    () => localStorage.getItem(STORAGE_KEYS.scriptToken) || ""
-  );
+  const [scriptUrl, setScriptUrl] = useState(() => localStorage.getItem(STORAGE_KEYS.scriptUrl) || "");
+  const [scriptToken, setScriptToken] = useState(() => localStorage.getItem(STORAGE_KEYS.scriptToken) || "");
 
   // Calendario
   const [viewMonth, setViewMonth] = useState(() => new Date().getMonth());
@@ -544,20 +441,26 @@ export default function App() {
   const [newEventTime, setNewEventTime] = useState("");
 
   // Apps comunes
-  const [apps, setApps] = useState<AppLink[]>(() =>
-    loadJson(STORAGE_KEYS.apps, DEFAULT_APPS)
-  );
+  const [apps, setApps] = useState<AppLink[]>(() => loadJson(STORAGE_KEYS.apps, DEFAULT_APPS));
   const [editingApps, setEditingApps] = useState(false);
   const [showAddApp, setShowAddApp] = useState(false);
   const [newAppName, setNewAppName] = useState("");
   const [newAppUrl, setNewAppUrl] = useState("");
   const [newAppIcon, setNewAppIcon] = useState("🔗");
 
-  // Aplicar tema
+  // Aplicar tema y paleta aleatoria
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
+    const root = document.documentElement;
+    root.setAttribute("data-theme", theme);
     localStorage.setItem(STORAGE_KEYS.theme, theme);
-  }, [theme]);
+
+    const colors = theme === "dark" ? palette.dark : palette.light;
+    root.style.setProperty("--bg", colors.bg);
+    root.style.setProperty("--primary", colors.primary);
+    root.style.setProperty("--primary-soft", colors.soft);
+    root.style.setProperty("--primary-text", colors.text);
+    localStorage.setItem(STORAGE_KEYS.palette, palette.id);
+  }, [theme, palette]);
 
   // Guardar apps y eventos
   useEffect(() => {
@@ -577,8 +480,7 @@ export default function App() {
   // Título dinámico con no leídos
   const unreadCount = emails.filter((e) => e.unread).length;
   useEffect(() => {
-    document.title =
-      unreadCount > 0 ? `(${unreadCount}) Mi Inicio` : "Mi Inicio";
+    document.title = unreadCount > 0 ? `(${unreadCount}) Mi Inicio` : "Mi Inicio";
   }, [unreadCount]);
 
   // Atajos de teclado: "/" enfoca búsqueda, "Escape" cierra modales
@@ -616,13 +518,11 @@ export default function App() {
     setEmailsError(null);
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
 
     try {
       const finalUrl = savedToken
-        ? `${savedUrl}${
-            savedUrl.includes("?") ? "&" : "?"
-          }token=${encodeURIComponent(savedToken)}`
+        ? `${savedUrl}${savedUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(savedToken)}`
         : savedUrl;
 
       const response = await fetch(finalUrl, {
@@ -637,30 +537,24 @@ export default function App() {
         data = JSON.parse(text);
       } catch {
         const match = text.match(/\{[\s\S]*"emails"[\s\S]*\}/);
-        if (!match)
-          throw new Error(
-            "La respuesta no es JSON válido. Revisa tu Apps Script."
-          );
+        if (!match) throw new Error("La respuesta no es JSON válido. Revisa tu Apps Script.");
         data = JSON.parse(match[0]);
       }
 
       if (data.error) throw new Error(data.error);
-      if (!Array.isArray(data.emails))
-        throw new Error("Formato inesperado: falta el arreglo 'emails'.");
+      if (!Array.isArray(data.emails)) throw new Error("Formato inesperado: falta el arreglo 'emails'.");
 
-      const formatted: EmailItem[] = data.emails.map(
-        (email: any, idx: number) => ({
-          id: String(email.id || idx),
-          threadId: email.threadId ? String(email.threadId) : undefined,
-          sender: email.sender || email.from || "Desconocido",
-          senderEmail: email.senderEmail || email.email || "",
-          subject: email.subject || "(Sin asunto)",
-          preview: email.preview || email.snippet || "",
-          date: email.date || new Date().toISOString(),
-          color: getColorForText(email.sender || email.from || "X"),
-          unread: email.unread === true,
-        })
-      );
+      const formatted: EmailItem[] = data.emails.map((email: any, idx: number) => ({
+        id: String(email.id || idx),
+        threadId: email.threadId ? String(email.threadId) : undefined,
+        sender: email.sender || email.from || "Desconocido",
+        senderEmail: email.senderEmail || email.email || "",
+        subject: email.subject || "(Sin asunto)",
+        preview: email.preview || email.snippet || "",
+        date: email.date || new Date().toISOString(),
+        color: getColorForText(email.sender || email.from || "X"),
+        unread: email.unread === true,
+      }));
 
       setEmails(formatted);
 
@@ -671,7 +565,7 @@ export default function App() {
             dateKey: ev.dateKey || getTodayKey(),
             time: ev.time || "",
             title: ev.title || "Evento",
-            color: ev.color || "#7c3aed",
+            color: ev.color || "#0e7490",
             source: "google",
           }))
         );
@@ -709,18 +603,12 @@ export default function App() {
     if (directUrl) {
       window.open(directUrl, "_blank", "noopener,noreferrer");
     } else {
-      window.open(
-        `https://www.google.com/search?q=${encodeURIComponent(q)}`,
-        "_blank",
-        "noopener,noreferrer"
-      );
+      window.open(`https://www.google.com/search?q=${encodeURIComponent(q)}`, "_blank", "noopener,noreferrer");
     }
   };
 
   const handleVoiceSearch = () => {
-    const SpeechRec =
-      (window as any).SpeechRecognition ||
-      (window as any).webkitSpeechRecognition;
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
       alert("Tu navegador no soporta búsqueda por voz.");
       return;
@@ -734,11 +622,7 @@ export default function App() {
       const transcript = event.results?.[0]?.[0]?.transcript || "";
       setSearchQuery(transcript);
       if (transcript) {
-        window.open(
-          `https://www.google.com/search?q=${encodeURIComponent(transcript)}`,
-          "_blank",
-          "noopener,noreferrer"
-        );
+        window.open(`https://www.google.com/search?q=${encodeURIComponent(transcript)}`, "_blank", "noopener,noreferrer");
       }
     };
     recognition.onerror = () => setListening(false);
@@ -762,8 +646,7 @@ export default function App() {
         return;
       }
       localStorage.setItem(STORAGE_KEYS.scriptUrl, safe);
-      if (cleanToken)
-        localStorage.setItem(STORAGE_KEYS.scriptToken, cleanToken);
+      if (cleanToken) localStorage.setItem(STORAGE_KEYS.scriptToken, cleanToken);
       else localStorage.removeItem(STORAGE_KEYS.scriptToken);
       setScriptUrl(safe);
       setShowSettings(false);
@@ -877,8 +760,7 @@ export default function App() {
 
   // Saludo y fecha seleccionada legible
   const hour = now.getHours();
-  const baseGreeting =
-    hour < 12 ? "Buenos días" : hour < 19 ? "Buenas tardes" : "Buenas noches";
+  const baseGreeting = hour < 12 ? "Buenos días" : hour < 19 ? "Buenas tardes" : "Buenas noches";
   const greetingText = userName ? `${baseGreeting}, ${userName}` : baseGreeting;
 
   const formattedSelectedDate = (() => {
@@ -907,19 +789,19 @@ export default function App() {
 
         <div className="header-right">
           <div className="clock">
-            {now.toLocaleTimeString("es-ES", {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
+            {now.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}
           </div>
           <button
             className="icon-btn bordered"
+            onClick={() => setPalette((p) => pickRandomPalette(p.id))}
+            title={`Paleta: ${palette.name} (clic para cambiar)`}
+          >
+            <PaletteIcon />
+          </button>
+          <button
+            className="icon-btn bordered"
             onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
-            title={
-              theme === "light"
-                ? "Cambiar a modo oscuro"
-                : "Cambiar a modo claro"
-            }
+            title={theme === "light" ? "Cambiar a modo oscuro" : "Cambiar a modo claro"}
           >
             {theme === "light" ? <MoonIcon /> : <SunIcon />}
           </button>
@@ -987,17 +869,11 @@ export default function App() {
               {isConnected && <span className="badge live">En vivo</span>}
             </div>
             <div className="card-actions">
-              {unreadCount > 0 && (
-                <span className="badge">
-                  {unreadCount} nuevo{unreadCount > 1 ? "s" : ""}
-                </span>
-              )}
+              {unreadCount > 0 && <span className="badge">{unreadCount} nuevo{unreadCount > 1 ? "s" : ""}</span>}
               <button
                 className="icon-btn"
                 onClick={fetchFromScript}
-                disabled={
-                  emailsLoading || !localStorage.getItem(STORAGE_KEYS.scriptUrl)
-                }
+                disabled={emailsLoading || !localStorage.getItem(STORAGE_KEYS.scriptUrl)}
                 title="Actualizar correos"
               >
                 <RefreshIcon spinning={emailsLoading} />
@@ -1008,11 +884,7 @@ export default function App() {
           {emailsError && (
             <div className="alert-error">
               <span>{emailsError}</span>
-              <button
-                className="icon-btn"
-                onClick={() => setEmailsError(null)}
-                title="Cerrar error"
-              >
+              <button className="icon-btn" onClick={() => setEmailsError(null)} title="Cerrar error">
                 <CloseIcon />
               </button>
             </div>
@@ -1024,10 +896,7 @@ export default function App() {
                 <strong>Mostrando vista de ejemplo</strong>
                 <span>Conecta tu Gmail con Apps Script cuando quieras.</span>
               </div>
-              <button
-                className="btn btn-primary btn-sm"
-                onClick={() => setShowSettings(true)}
-              >
+              <button className="btn btn-primary btn-sm" onClick={() => setShowSettings(true)}>
                 Conectar
               </button>
             </div>
@@ -1044,13 +913,9 @@ export default function App() {
               ) : (
                 emails.slice(0, 30).map((email) => {
                   const href = email.threadId
-                    ? `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(
-                        email.threadId
-                      )}`
+                    ? `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(email.threadId)}`
                     : email.senderEmail
-                    ? `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(
-                        email.senderEmail
-                      )}`
+                    ? `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(email.senderEmail)}`
                     : "https://mail.google.com";
 
                   return (
@@ -1061,30 +926,17 @@ export default function App() {
                       rel="noopener noreferrer"
                       className="mail-item"
                     >
-                      <div
-                        className="mail-avatar"
-                        style={{ background: email.color }}
-                      >
+                      <div className="mail-avatar" style={{ background: email.color }}>
                         {getInitial(email.sender)}
                       </div>
                       <div className="mail-content">
                         <div className="mail-top">
-                          <span
-                            className={`mail-sender ${
-                              email.unread ? "unread" : ""
-                            }`}
-                          >
+                          <span className={`mail-sender ${email.unread ? "unread" : ""}`}>
                             {email.sender}
                           </span>
-                          <span className="mail-time">
-                            {formatEmailDate(email.date)}
-                          </span>
+                          <span className="mail-time">{formatEmailDate(email.date)}</span>
                         </div>
-                        <div
-                          className={`mail-subject ${
-                            email.unread ? "unread" : ""
-                          }`}
-                        >
+                        <div className={`mail-subject ${email.unread ? "unread" : ""}`}>
                           {email.subject}
                         </div>
                         <div className="mail-preview">{email.preview}</div>
@@ -1100,10 +952,7 @@ export default function App() {
           <div className="card-footer">
             <span className="muted-xs">
               {lastFetch
-                ? `Actualizado ${lastFetch.toLocaleTimeString("es-ES", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}`
+                ? `Actualizado ${lastFetch.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`
                 : "Modo demo"}
             </span>
             <a
@@ -1129,25 +978,15 @@ export default function App() {
               </span>
             </div>
             <div className="card-actions">
-              {(viewMonth !== now.getMonth() ||
-                viewYear !== now.getFullYear() ||
-                selectedDateKey !== todayKey) && (
+              {(viewMonth !== now.getMonth() || viewYear !== now.getFullYear() || selectedDateKey !== todayKey) && (
                 <button className="btn btn-outline btn-sm" onClick={goToday}>
                   Hoy
                 </button>
               )}
-              <button
-                className="icon-btn"
-                onClick={prevMonth}
-                title="Mes anterior"
-              >
+              <button className="icon-btn" onClick={prevMonth} title="Mes anterior">
                 <ChevronLeft />
               </button>
-              <button
-                className="icon-btn"
-                onClick={nextMonth}
-                title="Mes siguiente"
-              >
+              <button className="icon-btn" onClick={nextMonth} title="Mes siguiente">
                 <ChevronRight />
               </button>
             </div>
@@ -1175,11 +1014,7 @@ export default function App() {
                 .join(" ");
 
               return (
-                <button
-                  key={key}
-                  className={classes}
-                  onClick={() => setSelectedDateKey(key)}
-                >
+                <button key={key} className={classes} onClick={() => setSelectedDateKey(key)}>
                   {day}
                 </button>
               );
@@ -1194,10 +1029,7 @@ export default function App() {
               ) : (
                 selectedDayEvents.map((ev) => (
                   <div key={ev.id} className="event-item">
-                    <span
-                      className="event-bar"
-                      style={{ background: ev.color }}
-                    />
+                    <span className="event-bar" style={{ background: ev.color }} />
                     <div className="event-info">
                       {ev.time && <div className="event-time">{ev.time}</div>}
                       <div className="event-name">{ev.title}</div>
@@ -1230,11 +1062,7 @@ export default function App() {
                 value={newEventTitle}
                 onChange={(e) => setNewEventTitle(e.target.value)}
               />
-              <button
-                type="submit"
-                className="btn btn-primary btn-sm"
-                disabled={!newEventTitle.trim()}
-              >
+              <button type="submit" className="btn btn-primary btn-sm" disabled={!newEventTitle.trim()}>
                 +
               </button>
             </form>
@@ -1291,10 +1119,7 @@ export default function App() {
             ))}
 
             {editingApps && (
-              <button
-                className="add-app-tile"
-                onClick={() => setShowAddApp(true)}
-              >
+              <button className="add-app-tile" onClick={() => setShowAddApp(true)}>
                 <span style={{ fontSize: "1.3rem" }}>＋</span>
                 <span>Agregar</span>
               </button>
@@ -1328,10 +1153,7 @@ export default function App() {
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3>Configuración</h3>
-              <button
-                className="icon-btn"
-                onClick={() => setShowSettings(false)}
-              >
+              <button className="icon-btn" onClick={() => setShowSettings(false)}>
                 <CloseIcon />
               </button>
             </div>
@@ -1358,10 +1180,7 @@ export default function App() {
                 value={scriptUrl}
                 onChange={(e) => setScriptUrl(e.target.value)}
               />
-              <small>
-                Sirve para cargar tus correos reales de Gmail (y eventos si los
-                devuelves).
-              </small>
+              <small>Sirve para cargar tus correos reales de Gmail (y eventos si los devuelves).</small>
             </div>
 
             <div className="field">
@@ -1373,10 +1192,7 @@ export default function App() {
                 value={scriptToken}
                 onChange={(e) => setScriptToken(e.target.value)}
               />
-              <small>
-                Se enviará como ?token=... para que nadie más pueda leer tu
-                correo.
-              </small>
+              <small>Se enviará como ?token=... para que nadie más pueda leer tu correo.</small>
             </div>
 
             <div className="modal-actions">
@@ -1439,11 +1255,7 @@ export default function App() {
                 />
               </div>
               <div className="modal-actions">
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => setShowAddApp(false)}
-                >
+                <button type="button" className="btn btn-outline" onClick={() => setShowAddApp(false)}>
                   Cancelar
                 </button>
                 <button type="submit" className="btn btn-primary">
