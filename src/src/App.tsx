@@ -1,0 +1,1459 @@
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import "./styles.css";
+
+// ============================================
+// TIPOS
+// ============================================
+interface EmailItem {
+  id: string;
+  threadId?: string;
+  sender: string;
+  senderEmail: string;
+  subject: string;
+  preview: string;
+  date: string;
+  color: string;
+  unread: boolean;
+}
+
+interface CalendarEvent {
+  id: string;
+  dateKey: string; // YYYY-MM-DD
+  time: string;
+  title: string;
+  color: string;
+  source?: "local" | "google";
+}
+
+interface AppLink {
+  id: string;
+  name: string;
+  url: string;
+  icon: string;
+}
+
+// ============================================
+// DATOS INICIALES
+// ============================================
+const STORAGE_KEYS = {
+  theme: "home_theme",
+  name: "home_user_name",
+  scriptUrl: "home_apps_script_url",
+  scriptToken: "home_apps_script_token",
+  apps: "home_apps",
+  events: "home_events",
+};
+
+const DEFAULT_APPS: AppLink[] = [
+  { id: "gmail", name: "Gmail", url: "https://mail.google.com", icon: "✉️" },
+  { id: "youtube", name: "YouTube", url: "https://youtube.com", icon: "▶️" },
+  { id: "drive", name: "Drive", url: "https://drive.google.com", icon: "📁" },
+  {
+    id: "calendar",
+    name: "Calendar",
+    url: "https://calendar.google.com",
+    icon: "📅",
+  },
+  {
+    id: "whatsapp",
+    name: "WhatsApp",
+    url: "https://web.whatsapp.com",
+    icon: "💬",
+  },
+  { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com", icon: "🤖" },
+  { id: "github", name: "GitHub", url: "https://github.com", icon: "💻" },
+  { id: "maps", name: "Maps", url: "https://maps.google.com", icon: "🗺️" },
+  { id: "docs", name: "Docs", url: "https://docs.google.com", icon: "📝" },
+  {
+    id: "spotify",
+    name: "Spotify",
+    url: "https://open.spotify.com",
+    icon: "🎵",
+  },
+  { id: "notion", name: "Notion", url: "https://www.notion.so", icon: "📓" },
+  { id: "keep", name: "Keep", url: "https://keep.google.com", icon: "💡" },
+];
+
+const DEMO_EMAILS: EmailItem[] = [
+  {
+    id: "1",
+    sender: "Google",
+    senderEmail: "noreply@google.com",
+    subject: "Alerta de seguridad",
+    preview: "Se detectó un nuevo inicio de sesión en tu cuenta...",
+    date: new Date().toISOString(),
+    color: "#2563eb",
+    unread: true,
+  },
+  {
+    id: "2",
+    sender: "GitHub",
+    senderEmail: "noreply@github.com",
+    subject: "Pull Request fusionado",
+    preview: "Tu PR #247 se integró correctamente en main...",
+    date: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    color: "#334155",
+    unread: true,
+  },
+  {
+    id: "3",
+    sender: "Notion",
+    senderEmail: "team@notion.so",
+    subject: "Actualización del equipo",
+    preview: "Compartieron un nuevo documento contigo...",
+    date: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+    color: "#0f172a",
+    unread: false,
+  },
+  {
+    id: "4",
+    sender: "Spotify",
+    senderEmail: "no-reply@spotify.com",
+    subject: "Tu mix semanal ya está listo",
+    preview: "Descubre nuevas canciones según lo que escuchas...",
+    date: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+    color: "#16a34a",
+    unread: false,
+  },
+];
+
+const MONTH_NAMES = [
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
+];
+
+const WEEKDAYS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sa", "Do"];
+
+const SENDER_COLORS = [
+  "#2563eb",
+  "#dc2626",
+  "#16a34a",
+  "#d97706",
+  "#7c3aed",
+  "#0891b2",
+  "#db2777",
+  "#4f46e5",
+];
+
+// ============================================
+// UTILIDADES
+// ============================================
+function makeId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+function toDateKey(year: number, month: number, day: number): string {
+  return `${year}-${pad2(month + 1)}-${pad2(day)}`;
+}
+
+function getTodayKey(): string {
+  const now = new Date();
+  return toDateKey(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+function getColorForText(text: string): string {
+  let hash = 0;
+  for (let i = 0; i < text.length; i++) {
+    hash = text.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  return SENDER_COLORS[Math.abs(hash) % SENDER_COLORS.length];
+}
+
+function getInitial(name: string): string {
+  const clean = name.trim().replace(/^["'`(<[\s]+/, "");
+  const match = clean.match(/[A-Za-zÀ-ÿ0-9]/);
+  return match ? match[0].toUpperCase() : "?";
+}
+
+function formatEmailDate(dateStr: string): string {
+  const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const now = new Date();
+  const startToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate()
+  ).getTime();
+  const startDate = new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate()
+  ).getTime();
+  const diffDays = Math.round((startToday - startDate) / (1000 * 60 * 60 * 24));
+
+  if (diffDays <= 0) {
+    return date.toLocaleTimeString("es-ES", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+  if (diffDays === 1) return "Ayer";
+  if (diffDays < 7) {
+    return date.toLocaleDateString("es-ES", { weekday: "short" });
+  }
+  return date.toLocaleDateString("es-ES", { day: "numeric", month: "short" });
+}
+
+function resolveSafeUrl(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "http:" || parsed.protocol === "https:"
+        ? parsed.toString()
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  if (!/\s/.test(value) && /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(value)) {
+    return `https://${value}`;
+  }
+  return null;
+}
+
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function getInitialEvents(): CalendarEvent[] {
+  const saved = loadJson<CalendarEvent[] | null>(STORAGE_KEYS.events, null);
+  if (saved) return saved;
+  const today = getTodayKey();
+  return [
+    {
+      id: "ev-1",
+      dateKey: today,
+      time: "10:00",
+      title: "Revisar pendientes del día",
+      color: "#2563eb",
+      source: "local",
+    },
+    {
+      id: "ev-2",
+      dateKey: today,
+      time: "16:00",
+      title: "Tiempo de estudio / proyecto",
+      color: "#16a34a",
+      source: "local",
+    },
+  ];
+}
+
+// ============================================
+// ICONOS SVG
+// ============================================
+const SearchIcon = () => (
+  <svg
+    width="19"
+    height="19"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <circle cx="11" cy="11" r="8" />
+    <path d="m21 21-4.35-4.35" />
+  </svg>
+);
+
+const MicIcon = () => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <rect x="9" y="2" width="6" height="11" rx="3" />
+    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+    <line x1="12" y1="19" x2="12" y2="22" />
+  </svg>
+);
+
+const MailIcon = () => (
+  <svg
+    width="19"
+    height="19"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <rect x="2" y="4" width="20" height="16" rx="2" />
+    <path d="m22 7-10 6L2 7" />
+  </svg>
+);
+
+const CalendarIcon = () => (
+  <svg
+    width="19"
+    height="19"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <rect x="3" y="4" width="18" height="18" rx="2" />
+    <line x1="16" y1="2" x2="16" y2="6" />
+    <line x1="8" y1="2" x2="8" y2="6" />
+    <line x1="3" y1="10" x2="21" y2="10" />
+  </svg>
+);
+
+const AppsIcon = () => (
+  <svg
+    width="19"
+    height="19"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+    <rect x="14" y="14" width="7" height="7" rx="1.5" />
+  </svg>
+);
+
+const RefreshIcon = ({ spinning }: { spinning?: boolean }) => (
+  <svg
+    className={spinning ? "spin" : ""}
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+    <polyline points="21 3 21 9 15 9" />
+  </svg>
+);
+
+const SettingsIcon = () => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+  </svg>
+);
+
+const SunIcon = () => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+  </svg>
+);
+
+const MoonIcon = () => (
+  <svg
+    width="17"
+    height="17"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
+  </svg>
+);
+
+const ChevronLeft = () => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <polyline points="15 18 9 12 15 6" />
+  </svg>
+);
+
+const ChevronRight = () => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <polyline points="9 18 15 12 9 6" />
+  </svg>
+);
+
+const CloseIcon = () => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <line x1="18" y1="6" x2="6" y2="18" />
+    <line x1="6" y1="6" x2="18" y2="18" />
+  </svg>
+);
+
+const EditIcon = () => (
+  <svg
+    width="15"
+    height="15"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+  </svg>
+);
+
+const TrashIcon = () => (
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <polyline points="3 6 5 6 21 6" />
+    <path d="M19 6l-1 14H6L5 6" />
+    <path d="M10 11v6M14 11v6" />
+  </svg>
+);
+
+// ============================================
+// COMPONENTE PRINCIPAL
+// ============================================
+export default function App() {
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Tema y perfil
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.theme);
+    if (saved === "light" || saved === "dark") return saved;
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  });
+  const [userName, setUserName] = useState(
+    () => localStorage.getItem(STORAGE_KEYS.name) || ""
+  );
+  const [nameInput, setNameInput] = useState(userName);
+
+  // Reloj
+  const [now, setNow] = useState(() => new Date());
+
+  // Búsqueda
+  const [searchQuery, setSearchQuery] = useState("");
+  const [listening, setListening] = useState(false);
+
+  // Correo
+  const [emails, setEmails] = useState<EmailItem[]>(DEMO_EMAILS);
+  const [emailsLoading, setEmailsLoading] = useState(false);
+  const [emailsError, setEmailsError] = useState<string | null>(null);
+  const [isConnected, setIsConnected] = useState(false);
+  const [lastFetch, setLastFetch] = useState<Date | null>(null);
+
+  // Configuración Apps Script
+  const [showSettings, setShowSettings] = useState(false);
+  const [scriptUrl, setScriptUrl] = useState(
+    () => localStorage.getItem(STORAGE_KEYS.scriptUrl) || ""
+  );
+  const [scriptToken, setScriptToken] = useState(
+    () => localStorage.getItem(STORAGE_KEYS.scriptToken) || ""
+  );
+
+  // Calendario
+  const [viewMonth, setViewMonth] = useState(() => new Date().getMonth());
+  const [viewYear, setViewYear] = useState(() => new Date().getFullYear());
+  const [selectedDateKey, setSelectedDateKey] = useState(() => getTodayKey());
+  const [events, setEvents] = useState<CalendarEvent[]>(getInitialEvents);
+  const [googleEvents, setGoogleEvents] = useState<CalendarEvent[]>([]);
+  const [newEventTitle, setNewEventTitle] = useState("");
+  const [newEventTime, setNewEventTime] = useState("");
+
+  // Apps comunes
+  const [apps, setApps] = useState<AppLink[]>(() =>
+    loadJson(STORAGE_KEYS.apps, DEFAULT_APPS)
+  );
+  const [editingApps, setEditingApps] = useState(false);
+  const [showAddApp, setShowAddApp] = useState(false);
+  const [newAppName, setNewAppName] = useState("");
+  const [newAppUrl, setNewAppUrl] = useState("");
+  const [newAppIcon, setNewAppIcon] = useState("🔗");
+
+  // Aplicar tema
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem(STORAGE_KEYS.theme, theme);
+  }, [theme]);
+
+  // Guardar apps y eventos
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.apps, JSON.stringify(apps));
+  }, [apps]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.events, JSON.stringify(events));
+  }, [events]);
+
+  // Reloj
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Título dinámico con no leídos
+  const unreadCount = emails.filter((e) => e.unread).length;
+  useEffect(() => {
+    document.title =
+      unreadCount > 0 ? `(${unreadCount}) Mi Inicio` : "Mi Inicio";
+  }, [unreadCount]);
+
+  // Atajos de teclado: "/" enfoca búsqueda, "Escape" cierra modales
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.isContentEditable;
+
+      if (e.key === "Escape") {
+        setShowSettings(false);
+        setShowAddApp(false);
+        setEditingApps(false);
+        return;
+      }
+
+      if (e.key === "/" && !isTyping && !showSettings && !showAddApp) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showSettings, showAddApp]);
+
+  // Obtener correos (y eventos opcionales) desde Apps Script
+  const fetchFromScript = useCallback(async () => {
+    const savedUrl = localStorage.getItem(STORAGE_KEYS.scriptUrl)?.trim();
+    const savedToken = localStorage.getItem(STORAGE_KEYS.scriptToken)?.trim();
+    if (!savedUrl) return;
+
+    setEmailsLoading(true);
+    setEmailsError(null);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+    try {
+      const finalUrl = savedToken
+        ? `${savedUrl}${
+            savedUrl.includes("?") ? "&" : "?"
+          }token=${encodeURIComponent(savedToken)}`
+        : savedUrl;
+
+      const response = await fetch(finalUrl, {
+        method: "GET",
+        redirect: "follow",
+        signal: controller.signal,
+      });
+
+      const text = await response.text();
+      let data: any;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        const match = text.match(/\{[\s\S]*"emails"[\s\S]*\}/);
+        if (!match)
+          throw new Error(
+            "La respuesta no es JSON válido. Revisa tu Apps Script."
+          );
+        data = JSON.parse(match[0]);
+      }
+
+      if (data.error) throw new Error(data.error);
+      if (!Array.isArray(data.emails))
+        throw new Error("Formato inesperado: falta el arreglo 'emails'.");
+
+      const formatted: EmailItem[] = data.emails.map(
+        (email: any, idx: number) => ({
+          id: String(email.id || idx),
+          threadId: email.threadId ? String(email.threadId) : undefined,
+          sender: email.sender || email.from || "Desconocido",
+          senderEmail: email.senderEmail || email.email || "",
+          subject: email.subject || "(Sin asunto)",
+          preview: email.preview || email.snippet || "",
+          date: email.date || new Date().toISOString(),
+          color: getColorForText(email.sender || email.from || "X"),
+          unread: email.unread === true,
+        })
+      );
+
+      setEmails(formatted);
+
+      if (Array.isArray(data.events)) {
+        setGoogleEvents(
+          data.events.map((ev: any, idx: number) => ({
+            id: `g-${ev.id || idx}`,
+            dateKey: ev.dateKey || getTodayKey(),
+            time: ev.time || "",
+            title: ev.title || "Evento",
+            color: ev.color || "#7c3aed",
+            source: "google",
+          }))
+        );
+      }
+
+      setIsConnected(true);
+      setLastFetch(new Date());
+    } catch (err: any) {
+      setIsConnected(false);
+      if (err?.name === "AbortError") {
+        setEmailsError("Tiempo de espera agotado al conectar con Apps Script.");
+      } else {
+        setEmailsError(err?.message || "No se pudo conectar al correo.");
+      }
+    } finally {
+      clearTimeout(timeoutId);
+      setEmailsLoading(false);
+    }
+  }, []);
+
+  // Auto-cargar al iniciar y refrescar cada 5 min si está configurado
+  useEffect(() => {
+    if (!localStorage.getItem(STORAGE_KEYS.scriptUrl)) return;
+    fetchFromScript();
+    const id = setInterval(fetchFromScript, 5 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [fetchFromScript]);
+
+  // Acciones de búsqueda
+  const handleSearch = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const q = searchQuery.trim();
+    if (!q) return;
+    const directUrl = resolveSafeUrl(q);
+    if (directUrl) {
+      window.open(directUrl, "_blank", "noopener,noreferrer");
+    } else {
+      window.open(
+        `https://www.google.com/search?q=${encodeURIComponent(q)}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
+    }
+  };
+
+  const handleVoiceSearch = () => {
+    const SpeechRec =
+      (window as any).SpeechRecognition ||
+      (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      alert("Tu navegador no soporta búsqueda por voz.");
+      return;
+    }
+    const recognition = new SpeechRec();
+    recognition.lang = "es-ES";
+    recognition.interimResults = false;
+    setListening(true);
+
+    recognition.onresult = (event: any) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || "";
+      setSearchQuery(transcript);
+      if (transcript) {
+        window.open(
+          `https://www.google.com/search?q=${encodeURIComponent(transcript)}`,
+          "_blank",
+          "noopener,noreferrer"
+        );
+      }
+    };
+    recognition.onerror = () => setListening(false);
+    recognition.onend = () => setListening(false);
+    recognition.start();
+  };
+
+  // Guardar ajustes
+  const saveSettings = () => {
+    const cleanName = nameInput.trim();
+    setUserName(cleanName);
+    localStorage.setItem(STORAGE_KEYS.name, cleanName);
+
+    const cleanUrl = scriptUrl.trim();
+    const cleanToken = scriptToken.trim();
+    if (cleanUrl) {
+      const safe = resolveSafeUrl(cleanUrl);
+      if (!safe) {
+        setEmailsError("La URL de Apps Script no es válida.");
+        setShowSettings(false);
+        return;
+      }
+      localStorage.setItem(STORAGE_KEYS.scriptUrl, safe);
+      if (cleanToken)
+        localStorage.setItem(STORAGE_KEYS.scriptToken, cleanToken);
+      else localStorage.removeItem(STORAGE_KEYS.scriptToken);
+      setScriptUrl(safe);
+      setShowSettings(false);
+      fetchFromScript();
+    } else {
+      setShowSettings(false);
+    }
+  };
+
+  const disconnectEmail = () => {
+    localStorage.removeItem(STORAGE_KEYS.scriptUrl);
+    localStorage.removeItem(STORAGE_KEYS.scriptToken);
+    setScriptUrl("");
+    setScriptToken("");
+    setIsConnected(false);
+    setEmails(DEMO_EMAILS);
+    setGoogleEvents([]);
+    setEmailsError(null);
+    setLastFetch(null);
+    setShowSettings(false);
+  };
+
+  // Calendario (semana inicia lunes)
+  const todayKey = getTodayKey();
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const startOffset = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;
+
+  const allEvents = [...events, ...googleEvents];
+  const eventDates = new Set(allEvents.map((ev) => ev.dateKey));
+  const selectedDayEvents = allEvents
+    .filter((ev) => ev.dateKey === selectedDateKey)
+    .sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
+
+  const prevMonth = () => {
+    if (viewMonth === 0) {
+      setViewMonth(11);
+      setViewYear((y) => y - 1);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const nextMonth = () => {
+    if (viewMonth === 11) {
+      setViewMonth(0);
+      setViewYear((y) => y + 1);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const goToday = () => {
+    const d = new Date();
+    setViewYear(d.getFullYear());
+    setViewMonth(d.getMonth());
+    setSelectedDateKey(toDateKey(d.getFullYear(), d.getMonth(), d.getDate()));
+  };
+
+  const addEvent = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newEventTitle.trim();
+    if (!title) return;
+    setEvents((prev) => [
+      ...prev,
+      {
+        id: makeId(),
+        dateKey: selectedDateKey,
+        time: newEventTime.trim(),
+        title,
+        color: getColorForText(title),
+        source: "local",
+      },
+    ]);
+    setNewEventTitle("");
+    setNewEventTime("");
+  };
+
+  const deleteEvent = (id: string) => {
+    setEvents((prev) => prev.filter((ev) => ev.id !== id));
+  };
+
+  // Apps comunes
+  const addApp = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newAppName.trim();
+    const safeUrl = resolveSafeUrl(newAppUrl);
+    if (!name || !safeUrl) return;
+    setApps((prev) => [
+      ...prev,
+      {
+        id: makeId(),
+        name,
+        url: safeUrl,
+        icon: newAppIcon.trim() || "🔗",
+      },
+    ]);
+    setNewAppName("");
+    setNewAppUrl("");
+    setNewAppIcon("🔗");
+    setShowAddApp(false);
+  };
+
+  const removeApp = (id: string) => {
+    setApps((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  const resetApps = () => {
+    setApps(DEFAULT_APPS);
+    setEditingApps(false);
+  };
+
+  // Saludo y fecha seleccionada legible
+  const hour = now.getHours();
+  const baseGreeting =
+    hour < 12 ? "Buenos días" : hour < 19 ? "Buenas tardes" : "Buenas noches";
+  const greetingText = userName ? `${baseGreeting}, ${userName}` : baseGreeting;
+
+  const formattedSelectedDate = (() => {
+    const [y, m, d] = selectedDateKey.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    return selectedDateKey === todayKey
+      ? "Hoy"
+      : dt.toLocaleDateString("es-ES", { day: "numeric", month: "long" });
+  })();
+
+  return (
+    <div className="page">
+      {/* Encabezado */}
+      <header className="header">
+        <div className="greeting">
+          <h1>{greetingText}</h1>
+          <p>
+            {now.toLocaleDateString("es-ES", {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            })}
+          </p>
+        </div>
+
+        <div className="header-right">
+          <div className="clock">
+            {now.toLocaleTimeString("es-ES", {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </div>
+          <button
+            className="icon-btn bordered"
+            onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+            title={
+              theme === "light"
+                ? "Cambiar a modo oscuro"
+                : "Cambiar a modo claro"
+            }
+          >
+            {theme === "light" ? <MoonIcon /> : <SunIcon />}
+          </button>
+          <button
+            className="icon-btn bordered"
+            onClick={() => {
+              setNameInput(userName);
+              setShowSettings(true);
+            }}
+            title="Configuración"
+          >
+            <SettingsIcon />
+          </button>
+          <button
+            className="avatar"
+            onClick={() => {
+              setNameInput(userName);
+              setShowSettings(true);
+            }}
+            title="Configurar perfil y correo"
+          >
+            {userName ? getInitial(userName) : "U"}
+          </button>
+        </div>
+      </header>
+
+      {/* Barra de búsqueda inteligente */}
+      <div className="search-wrap">
+        <form className="search-bar" onSubmit={handleSearch}>
+          <span className="search-icon">
+            <SearchIcon />
+          </span>
+          <input
+            ref={searchInputRef}
+            type="text"
+            placeholder="Buscar en Google o escribir una URL (ej. github.com)..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {!searchQuery && <span className="kbd-hint">/</span>}
+          <button
+            type="button"
+            className={`icon-btn ${listening ? "mic-active" : ""}`}
+            onClick={handleVoiceSearch}
+            title="Buscar por voz"
+          >
+            <MicIcon />
+          </button>
+          <button type="submit" className="search-btn">
+            Ir
+          </button>
+        </form>
+      </div>
+
+      {/* Dashboard principal */}
+      <main className="grid">
+        {/* Columna izquierda: Correo */}
+        <section className="card">
+          <div className="card-header">
+            <div className="card-title">
+              <span className="accent">
+                <MailIcon />
+              </span>
+              <span>Correo</span>
+              {isConnected && <span className="badge live">En vivo</span>}
+            </div>
+            <div className="card-actions">
+              {unreadCount > 0 && (
+                <span className="badge">
+                  {unreadCount} nuevo{unreadCount > 1 ? "s" : ""}
+                </span>
+              )}
+              <button
+                className="icon-btn"
+                onClick={fetchFromScript}
+                disabled={
+                  emailsLoading || !localStorage.getItem(STORAGE_KEYS.scriptUrl)
+                }
+                title="Actualizar correos"
+              >
+                <RefreshIcon spinning={emailsLoading} />
+              </button>
+            </div>
+          </div>
+
+          {emailsError && (
+            <div className="alert-error">
+              <span>{emailsError}</span>
+              <button
+                className="icon-btn"
+                onClick={() => setEmailsError(null)}
+                title="Cerrar error"
+              >
+                <CloseIcon />
+              </button>
+            </div>
+          )}
+
+          {!isConnected && !emailsLoading && (
+            <div className="banner">
+              <div>
+                <strong>Mostrando vista de ejemplo</strong>
+                <span>Conecta tu Gmail con Apps Script cuando quieras.</span>
+              </div>
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => setShowSettings(true)}
+              >
+                Conectar
+              </button>
+            </div>
+          )}
+
+          {emailsLoading ? (
+            <div className="loader-wrap">
+              <div className="spinner" />
+            </div>
+          ) : (
+            <div className="mail-list">
+              {emails.length === 0 ? (
+                <p className="empty-state">No hay correos para mostrar.</p>
+              ) : (
+                emails.slice(0, 30).map((email) => {
+                  const href = email.threadId
+                    ? `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(
+                        email.threadId
+                      )}`
+                    : email.senderEmail
+                    ? `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(
+                        email.senderEmail
+                      )}`
+                    : "https://mail.google.com";
+
+                  return (
+                    <a
+                      key={email.id}
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mail-item"
+                    >
+                      <div
+                        className="mail-avatar"
+                        style={{ background: email.color }}
+                      >
+                        {getInitial(email.sender)}
+                      </div>
+                      <div className="mail-content">
+                        <div className="mail-top">
+                          <span
+                            className={`mail-sender ${
+                              email.unread ? "unread" : ""
+                            }`}
+                          >
+                            {email.sender}
+                          </span>
+                          <span className="mail-time">
+                            {formatEmailDate(email.date)}
+                          </span>
+                        </div>
+                        <div
+                          className={`mail-subject ${
+                            email.unread ? "unread" : ""
+                          }`}
+                        >
+                          {email.subject}
+                        </div>
+                        <div className="mail-preview">{email.preview}</div>
+                      </div>
+                      {email.unread && <span className="unread-dot" />}
+                    </a>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          <div className="card-footer">
+            <span className="muted-xs">
+              {lastFetch
+                ? `Actualizado ${lastFetch.toLocaleTimeString("es-ES", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}`
+                : "Modo demo"}
+            </span>
+            <a
+              href="https://mail.google.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="link-primary"
+            >
+              Abrir Gmail →
+            </a>
+          </div>
+        </section>
+
+        {/* Columna central: Calendario */}
+        <section className="card">
+          <div className="card-header">
+            <div className="card-title">
+              <span className="accent">
+                <CalendarIcon />
+              </span>
+              <span>
+                {MONTH_NAMES[viewMonth]} {viewYear}
+              </span>
+            </div>
+            <div className="card-actions">
+              {(viewMonth !== now.getMonth() ||
+                viewYear !== now.getFullYear() ||
+                selectedDateKey !== todayKey) && (
+                <button className="btn btn-outline btn-sm" onClick={goToday}>
+                  Hoy
+                </button>
+              )}
+              <button
+                className="icon-btn"
+                onClick={prevMonth}
+                title="Mes anterior"
+              >
+                <ChevronLeft />
+              </button>
+              <button
+                className="icon-btn"
+                onClick={nextMonth}
+                title="Mes siguiente"
+              >
+                <ChevronRight />
+              </button>
+            </div>
+          </div>
+
+          <div className="cal-grid">
+            {WEEKDAYS.map((day) => (
+              <div key={day} className="cal-weekday">
+                {day}
+              </div>
+            ))}
+            {Array.from({ length: startOffset }).map((_, i) => (
+              <div key={`empty-${i}`} className="cal-day empty" />
+            ))}
+            {Array.from({ length: daysInMonth }).map((_, i) => {
+              const day = i + 1;
+              const key = toDateKey(viewYear, viewMonth, day);
+              const classes = [
+                "cal-day",
+                key === todayKey ? "today" : "",
+                key === selectedDateKey ? "selected" : "",
+                eventDates.has(key) ? "has-event" : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
+
+              return (
+                <button
+                  key={key}
+                  className={classes}
+                  onClick={() => setSelectedDateKey(key)}
+                >
+                  {day}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="events-section">
+            <div className="events-title">Agenda · {formattedSelectedDate}</div>
+            <div className="event-list">
+              {selectedDayEvents.length === 0 ? (
+                <p className="empty-state">Sin eventos para este día.</p>
+              ) : (
+                selectedDayEvents.map((ev) => (
+                  <div key={ev.id} className="event-item">
+                    <span
+                      className="event-bar"
+                      style={{ background: ev.color }}
+                    />
+                    <div className="event-info">
+                      {ev.time && <div className="event-time">{ev.time}</div>}
+                      <div className="event-name">{ev.title}</div>
+                    </div>
+                    {ev.source !== "google" && (
+                      <button
+                        className="icon-btn"
+                        onClick={() => deleteEvent(ev.id)}
+                        title="Eliminar evento"
+                      >
+                        <TrashIcon />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form className="event-form" onSubmit={addEvent}>
+              <input
+                type="time"
+                className="input input-time"
+                value={newEventTime}
+                onChange={(e) => setNewEventTime(e.target.value)}
+              />
+              <input
+                type="text"
+                className="input"
+                placeholder="Nuevo evento o recordatorio..."
+                value={newEventTitle}
+                onChange={(e) => setNewEventTitle(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={!newEventTitle.trim()}
+              >
+                +
+              </button>
+            </form>
+          </div>
+        </section>
+
+        {/* Columna derecha: Apps comunes */}
+        <section className="card apps-card">
+          <div className="card-header">
+            <div className="card-title">
+              <span className="accent">
+                <AppsIcon />
+              </span>
+              <span>Apps comunes</span>
+            </div>
+            <div className="card-actions">
+              {editingApps && (
+                <button className="btn btn-outline btn-sm" onClick={resetApps}>
+                  Restaurar
+                </button>
+              )}
+              <button
+                className="icon-btn"
+                onClick={() => setEditingApps((v) => !v)}
+                title={editingApps ? "Listo" : "Editar apps"}
+              >
+                {editingApps ? <CloseIcon /> : <EditIcon />}
+              </button>
+            </div>
+          </div>
+
+          <div className="apps-grid">
+            {apps.map((app) => (
+              <div key={app.id} className="app-tile-wrap">
+                <a
+                  href={app.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="app-tile"
+                >
+                  <span className="app-emoji">{app.icon}</span>
+                  <span className="app-name">{app.name}</span>
+                </a>
+                {editingApps && (
+                  <button
+                    className="app-remove"
+                    onClick={() => removeApp(app.id)}
+                    title={`Quitar ${app.name}`}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            ))}
+
+            {editingApps && (
+              <button
+                className="add-app-tile"
+                onClick={() => setShowAddApp(true)}
+              >
+                <span style={{ fontSize: "1.3rem" }}>＋</span>
+                <span>Agregar</span>
+              </button>
+            )}
+          </div>
+
+          <div className="quick-links">
+            <a
+              href="https://passwords.google.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-outline"
+            >
+              🔒 Centro de Contraseñas
+            </a>
+            <a
+              href="https://myaccount.google.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-outline"
+            >
+              👤 Mi Cuenta de Google
+            </a>
+          </div>
+        </section>
+      </main>
+
+      {/* Modal Configuración */}
+      {showSettings && (
+        <div className="modal-overlay" onClick={() => setShowSettings(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Configuración</h3>
+              <button
+                className="icon-btn"
+                onClick={() => setShowSettings(false)}
+              >
+                <CloseIcon />
+              </button>
+            </div>
+
+            <div className="field">
+              <label>Tu nombre (opcional)</label>
+              <input
+                type="text"
+                className="input"
+                placeholder="Ej. Carlos"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+              />
+            </div>
+
+            <hr className="divider" />
+
+            <div className="field">
+              <label>URL de tu Google Apps Script</label>
+              <input
+                type="url"
+                className="input"
+                placeholder="https://script.google.com/macros/s/.../exec"
+                value={scriptUrl}
+                onChange={(e) => setScriptUrl(e.target.value)}
+              />
+              <small>
+                Sirve para cargar tus correos reales de Gmail (y eventos si los
+                devuelves).
+              </small>
+            </div>
+
+            <div className="field">
+              <label>Token secreto (recomendado)</label>
+              <input
+                type="password"
+                className="input"
+                placeholder="Tu clave privada para proteger la URL"
+                value={scriptToken}
+                onChange={(e) => setScriptToken(e.target.value)}
+              />
+              <small>
+                Se enviará como ?token=... para que nadie más pueda leer tu
+                correo.
+              </small>
+            </div>
+
+            <div className="modal-actions">
+              {localStorage.getItem(STORAGE_KEYS.scriptUrl) && (
+                <button className="btn btn-danger" onClick={disconnectEmail}>
+                  Desconectar
+                </button>
+              )}
+              <button className="btn btn-primary" onClick={saveSettings}>
+                Guardar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Agregar App */}
+      {showAddApp && (
+        <div className="modal-overlay" onClick={() => setShowAddApp(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Agregar acceso rápido</h3>
+              <button className="icon-btn" onClick={() => setShowAddApp(false)}>
+                <CloseIcon />
+              </button>
+            </div>
+
+            <form onSubmit={addApp}>
+              <div className="field">
+                <label>Nombre</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="Ej. Netflix"
+                  value={newAppName}
+                  onChange={(e) => setNewAppName(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label>Dirección (URL)</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="netflix.com"
+                  value={newAppUrl}
+                  onChange={(e) => setNewAppUrl(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label>Emoji / ícono</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="🎬"
+                  value={newAppIcon}
+                  onChange={(e) => setNewAppIcon(e.target.value)}
+                  maxLength={4}
+                />
+              </div>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setShowAddApp(false)}
+                >
+                  Cancelar
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Agregar app
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
