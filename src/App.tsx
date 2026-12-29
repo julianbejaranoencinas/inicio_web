@@ -58,6 +58,15 @@ interface WeatherData {
   updatedAt: string;
 }
 
+interface SyncPayload {
+  apps?: AppLink[];
+  events?: CalendarEvent[];
+  profile?: {
+    userName?: string;
+    weatherLocation?: WeatherLocation;
+  };
+}
+
 // ============================================
 // DATOS INICIALES Y PALETAS (sin tonos rosados)
 // ============================================
@@ -452,6 +461,11 @@ const MapPinIcon = () => (
 export default function App() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  // Refs para sincronización segura (evita sobrescribir datos de la nube antes de leer)
+  const hasSyncedInitialRef = useRef(false);
+  const lastFetchTimeRef = useRef(0);
+  const pushTimerRef = useRef<number | null>(null);
+
   // Tema, paleta aleatoria y perfil
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.theme);
@@ -471,7 +485,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [listening, setListening] = useState(false);
 
-  // Clima (Open-Meteo, gratis y sin API key)
+  // Clima
   const [weatherLocation, setWeatherLocation] = useState<WeatherLocation>(() =>
     loadJson<WeatherLocation>(STORAGE_KEYS.weatherCity, DEFAULT_LOCATION)
   );
@@ -480,12 +494,14 @@ export default function App() {
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
 
-  // Correo
+  // Correo y estado de sincronización en la nube
   const [emails, setEmails] = useState<EmailItem[]>(DEMO_EMAILS);
   const [emailsLoading, setEmailsLoading] = useState(false);
   const [emailsError, setEmailsError] = useState<string | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [lastFetch, setLastFetch] = useState<Date | null>(null);
+  const [syncStatus, setSyncStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   // Configuración Apps Script
   const [showSettings, setShowSettings] = useState(false);
@@ -509,6 +525,16 @@ export default function App() {
   const [newAppUrl, setNewAppUrl] = useState("");
   const [newAppIcon, setNewAppIcon] = useState("🔗");
 
+  // Mantener refs actualizados con los últimos valores locales
+  const appsRef = useRef(apps);
+  const eventsRef = useRef(events);
+  const userNameRef = useRef(userName);
+  const weatherLocRef = useRef(weatherLocation);
+  useEffect(() => { appsRef.current = apps; }, [apps]);
+  useEffect(() => { eventsRef.current = events; }, [events]);
+  useEffect(() => { userNameRef.current = userName; }, [userName]);
+  useEffect(() => { weatherLocRef.current = weatherLocation; }, [weatherLocation]);
+
   // Aplicar tema y paleta aleatoria
   useEffect(() => {
     const root = document.documentElement;
@@ -523,7 +549,7 @@ export default function App() {
     localStorage.setItem(STORAGE_KEYS.palette, palette.id);
   }, [theme, palette]);
 
-  // Guardar apps, eventos y ubicación del clima
+  // Guardar localmente
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.apps, JSON.stringify(apps));
   }, [apps]);
@@ -548,7 +574,7 @@ export default function App() {
     document.title = unreadCount > 0 ? `(${unreadCount}) Mi Inicio` : "Mi Inicio";
   }, [unreadCount]);
 
-  // Atajos de teclado: "/" enfoca búsqueda, "Escape" cierra modales
+  // Atajos de teclado
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -573,6 +599,62 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showSettings, showAddApp]);
 
+  // Subir cambios locales a Google Apps Script (text/plain evita CORS preflight)
+  const pushSyncNow = useCallback(async (override?: SyncPayload) => {
+    const savedUrl = localStorage.getItem(STORAGE_KEYS.scriptUrl)?.trim();
+    const savedToken = localStorage.getItem(STORAGE_KEYS.scriptToken)?.trim();
+    if (!savedUrl) return;
+
+    const payload = {
+      token: savedToken || "",
+      apps: override?.apps ?? appsRef.current,
+      events: override?.events ?? eventsRef.current,
+      profile: override?.profile ?? {
+        userName: userNameRef.current,
+        weatherLocation: weatherLocRef.current,
+      },
+    };
+
+    setSyncStatus("saving");
+    setSyncMessage(null);
+
+    try {
+      const res = await fetch(savedUrl, {
+        method: "POST",
+        redirect: "follow",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload),
+      });
+      const text = await res.text();
+      let data: any;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error("Actualiza tu Code.gs a la versión 4.0 para sincronizar.");
+      }
+      if (!data.success) throw new Error(data.error || "Error al sincronizar.");
+      setSyncStatus("saved");
+      setSyncMessage(
+        `Nube al día · ${new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`
+      );
+    } catch (err: any) {
+      setSyncStatus("error");
+      setSyncMessage(err?.message || "No se pudo guardar en la nube.");
+    }
+  }, []);
+
+  const schedulePushSync = useCallback(
+    (override?: SyncPayload) => {
+      if (!hasSyncedInitialRef.current) return;
+      if (!localStorage.getItem(STORAGE_KEYS.scriptUrl)) return;
+      if (pushTimerRef.current !== null) window.clearTimeout(pushTimerRef.current);
+      pushTimerRef.current = window.setTimeout(() => {
+        pushSyncNow(override);
+      }, 450);
+    },
+    [pushSyncNow]
+  );
+
   // Obtener clima desde Open-Meteo
   const fetchWeather = useCallback(async (loc: WeatherLocation) => {
     setWeatherLoading(true);
@@ -583,18 +665,15 @@ export default function App() {
       const response = await fetch(url);
       if (!response.ok) throw new Error("No se pudo obtener el clima.");
       const data = await response.json();
-
-      if (!data.current || !data.daily) {
-        throw new Error("Respuesta de clima incompleta.");
-      }
+      if (!data.current || !data.daily) throw new Error("Respuesta de clima incompleta.");
 
       setWeather({
         temp: Math.round(data.current.temperature_2m),
         feelsLike: Math.round(data.current.apparent_temperature),
         humidity: Math.round(data.current.relative_humidity_2m),
         wind: Math.round(data.current.wind_speed_10m),
-        max: Math.round(data.daily.temperature_2m_max[0]),
         min: Math.round(data.daily.temperature_2m_min[0]),
+        max: Math.round(data.daily.temperature_2m_max[0]),
         code: Number(data.current.weather_code),
         isDay: data.current.is_day === 1,
         updatedAt: new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }),
@@ -606,14 +685,13 @@ export default function App() {
     }
   }, []);
 
-  // Cargar clima al iniciar y refrescar cada 20 min
   useEffect(() => {
     fetchWeather(weatherLocation);
     const id = setInterval(() => fetchWeather(weatherLocation), 20 * 60 * 1000);
     return () => clearInterval(id);
   }, [fetchWeather, weatherLocation]);
 
-  // Obtener correos (y eventos opcionales) desde Apps Script
+  // Obtener correos, eventos de Google Calendar y datos sincronizados
   const fetchFromScript = useCallback(async () => {
     const savedUrl = localStorage.getItem(STORAGE_KEYS.scriptUrl)?.trim();
     const savedToken = localStorage.getItem(STORAGE_KEYS.scriptToken)?.trim();
@@ -676,8 +754,40 @@ export default function App() {
         );
       }
 
+      // Sincronización en la nube (Code.gs v4.0)
+      if ("sync" in data) {
+        if (data.sync && typeof data.sync === "object") {
+          if (Array.isArray(data.sync.apps)) {
+            setApps(data.sync.apps);
+          }
+          if (Array.isArray(data.sync.events)) {
+            setEvents(data.sync.events);
+          }
+          if (data.sync.profile && typeof data.sync.profile === "object") {
+            if (typeof data.sync.profile.userName === "string") {
+              setUserName(data.sync.profile.userName);
+              localStorage.setItem(STORAGE_KEYS.name, data.sync.profile.userName);
+            }
+            const cloudLoc = data.sync.profile.weatherLocation;
+            if (cloudLoc && typeof cloudLoc.lat === "number" && typeof cloudLoc.lon === "number") {
+              setWeatherLocation(cloudLoc);
+            }
+          }
+          hasSyncedInitialRef.current = true;
+          setSyncStatus("saved");
+          setSyncMessage(
+            `Sincronizado · ${new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`
+          );
+        } else if (data.sync === null) {
+          // Primera vez con v4.0: la nube está vacía → subir datos actuales de este dispositivo
+          hasSyncedInitialRef.current = true;
+          await pushSyncNow();
+        }
+      }
+
       setIsConnected(true);
       setLastFetch(new Date());
+      lastFetchTimeRef.current = Date.now();
     } catch (err: any) {
       setIsConnected(false);
       if (err?.name === "AbortError") {
@@ -689,14 +799,25 @@ export default function App() {
       clearTimeout(timeoutId);
       setEmailsLoading(false);
     }
-  }, []);
+  }, [pushSyncNow]);
 
-  // Auto-cargar correos al iniciar y refrescar cada 5 min si está configurado
+  // Auto-cargar al iniciar, refrescar cada 5 min y al volver a la pestaña (> 60 s)
   useEffect(() => {
     if (!localStorage.getItem(STORAGE_KEYS.scriptUrl)) return;
     fetchFromScript();
-    const id = setInterval(fetchFromScript, 5 * 60 * 1000);
-    return () => clearInterval(id);
+
+    const intervalId = setInterval(fetchFromScript, 5 * 60 * 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastFetchTimeRef.current > 60000) {
+        fetchFromScript();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [fetchFromScript]);
 
   // Acciones de búsqueda
@@ -735,20 +856,19 @@ export default function App() {
     recognition.start();
   };
 
-  // Abrir modal de configuración
+  // Configuración
   const openSettings = () => {
     setNameInput(userName);
     setCityInput(weatherLocation.name);
     setShowSettings(true);
   };
 
-  // Guardar ajustes (nombre, ciudad del clima y correo)
   const saveSettings = async () => {
     const cleanName = nameInput.trim();
     setUserName(cleanName);
     localStorage.setItem(STORAGE_KEYS.name, cleanName);
 
-    // Actualizar ciudad del clima si cambió
+    let nextLocation = weatherLocation;
     const cleanCity = cityInput.trim();
     if (cleanCity && cleanCity.toLowerCase() !== weatherLocation.name.toLowerCase()) {
       try {
@@ -757,12 +877,13 @@ export default function App() {
         const geoData = await geoRes.json();
         if (geoData.results && geoData.results.length > 0) {
           const hit = geoData.results[0];
-          setWeatherLocation({
+          nextLocation = {
             name: hit.name,
             country: hit.country || "",
             lat: hit.latitude,
             lon: hit.longitude,
-          });
+          };
+          setWeatherLocation(nextLocation);
         } else {
           setWeatherError(`No se encontró la ciudad "${cleanCity}".`);
         }
@@ -771,8 +892,11 @@ export default function App() {
       }
     }
 
+    const prevUrl = localStorage.getItem(STORAGE_KEYS.scriptUrl)?.trim() || "";
+    const prevToken = localStorage.getItem(STORAGE_KEYS.scriptToken)?.trim() || "";
     const cleanUrl = scriptUrl.trim();
     const cleanToken = scriptToken.trim();
+
     if (cleanUrl) {
       const safe = resolveSafeUrl(cleanUrl);
       if (!safe) {
@@ -780,12 +904,20 @@ export default function App() {
         setShowSettings(false);
         return;
       }
+
+      const connectionChanged = safe !== prevUrl || cleanToken !== prevToken;
       localStorage.setItem(STORAGE_KEYS.scriptUrl, safe);
       if (cleanToken) localStorage.setItem(STORAGE_KEYS.scriptToken, cleanToken);
       else localStorage.removeItem(STORAGE_KEYS.scriptToken);
       setScriptUrl(safe);
       setShowSettings(false);
-      fetchFromScript();
+
+      if (connectionChanged) {
+        hasSyncedInitialRef.current = false;
+        fetchFromScript();
+      } else {
+        schedulePushSync({ profile: { userName: cleanName, weatherLocation: nextLocation } });
+      }
     } else {
       setShowSettings(false);
     }
@@ -794,6 +926,7 @@ export default function App() {
   const disconnectEmail = () => {
     localStorage.removeItem(STORAGE_KEYS.scriptUrl);
     localStorage.removeItem(STORAGE_KEYS.scriptToken);
+    hasSyncedInitialRef.current = false;
     setScriptUrl("");
     setScriptToken("");
     setIsConnected(false);
@@ -801,6 +934,8 @@ export default function App() {
     setGoogleEvents([]);
     setEmailsError(null);
     setLastFetch(null);
+    setSyncStatus("idle");
+    setSyncMessage(null);
     setShowSettings(false);
   };
 
@@ -844,8 +979,8 @@ export default function App() {
     e.preventDefault();
     const title = newEventTitle.trim();
     if (!title) return;
-    setEvents((prev) => [
-      ...prev,
+    const nextEvents: CalendarEvent[] = [
+      ...events,
       {
         id: makeId(),
         dateKey: selectedDateKey,
@@ -854,13 +989,17 @@ export default function App() {
         color: getColorForText(title),
         source: "local",
       },
-    ]);
+    ];
+    setEvents(nextEvents);
     setNewEventTitle("");
     setNewEventTime("");
+    schedulePushSync({ events: nextEvents });
   };
 
   const deleteEvent = (id: string) => {
-    setEvents((prev) => prev.filter((ev) => ev.id !== id));
+    const nextEvents = events.filter((ev) => ev.id !== id);
+    setEvents(nextEvents);
+    schedulePushSync({ events: nextEvents });
   };
 
   // Apps comunes
@@ -869,15 +1008,17 @@ export default function App() {
     const name = newAppName.trim();
     const safeUrl = resolveSafeUrl(newAppUrl);
     if (!name || !safeUrl) return;
-    setApps((prev) => [
-      ...prev,
+    const nextApps: AppLink[] = [
+      ...apps,
       {
         id: makeId(),
         name,
         url: safeUrl,
         icon: newAppIcon.trim() || "🔗",
       },
-    ]);
+    ];
+    setApps(nextApps);
+    schedulePushSync({ apps: nextApps });
     setNewAppName("");
     setNewAppUrl("");
     setNewAppIcon("🔗");
@@ -885,11 +1026,14 @@ export default function App() {
   };
 
   const removeApp = (id: string) => {
-    setApps((prev) => prev.filter((a) => a.id !== id));
+    const nextApps = apps.filter((a) => a.id !== id);
+    setApps(nextApps);
+    schedulePushSync({ apps: nextApps });
   };
 
   const resetApps = () => {
     setApps(DEFAULT_APPS);
+    schedulePushSync({ apps: DEFAULT_APPS });
     setEditingApps(false);
   };
 
@@ -1068,7 +1212,7 @@ export default function App() {
                 className="icon-btn"
                 onClick={fetchFromScript}
                 disabled={emailsLoading || !localStorage.getItem(STORAGE_KEYS.scriptUrl)}
-                title="Actualizar correos"
+                title="Actualizar correos y sincronización"
               >
                 <RefreshIcon spinning={emailsLoading} />
               </button>
@@ -1088,7 +1232,7 @@ export default function App() {
             <div className="banner">
               <div>
                 <strong>Mostrando vista de ejemplo</strong>
-                <span>Conecta tu Gmail con Apps Script cuando quieras.</span>
+                <span>Conecta tu Gmail para sincronizar correo, apps y tareas.</span>
               </div>
               <button className="btn btn-primary btn-sm" onClick={openSettings}>
                 Conectar
@@ -1145,7 +1289,11 @@ export default function App() {
 
           <div className="card-footer">
             <span className="muted-xs">
-              {lastFetch
+              {syncStatus === "saving"
+                ? "Guardando en la nube..."
+                : syncStatus === "error"
+                ? "Error de sync"
+                : lastFetch
                 ? `Actualizado ${lastFetch.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`
                 : "Modo demo"}
             </span>
@@ -1386,7 +1534,7 @@ export default function App() {
                 value={scriptUrl}
                 onChange={(e) => setScriptUrl(e.target.value)}
               />
-              <small>Sirve para cargar tus correos reales de Gmail (y eventos si los devuelves).</small>
+              <small>Sincroniza tus correos, apps comunes, tareas del calendario y perfil.</small>
             </div>
 
             <div className="field">
@@ -1398,8 +1546,16 @@ export default function App() {
                 value={scriptToken}
                 onChange={(e) => setScriptToken(e.target.value)}
               />
-              <small>Se enviará como ?token=... para que nadie más pueda leer tu correo.</small>
+              <small>Se usa en GET y POST para que nadie más pueda leer ni cambiar tus datos.</small>
             </div>
+
+            {syncMessage && (
+              <div className="field">
+                <small style={{ color: syncStatus === "error" ? "var(--danger)" : "var(--success)" }}>
+                  {syncStatus === "error" ? `⚠️ ${syncMessage}` : `☁️ ${syncMessage}`}
+                </small>
+              </div>
+            )}
 
             <div className="modal-actions">
               {localStorage.getItem(STORAGE_KEYS.scriptUrl) && (
