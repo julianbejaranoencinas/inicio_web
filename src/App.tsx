@@ -39,6 +39,25 @@ interface ColorPalette {
   dark: { bg: string; primary: string; soft: string; text: string };
 }
 
+interface WeatherLocation {
+  name: string;
+  country?: string;
+  lat: number;
+  lon: number;
+}
+
+interface WeatherData {
+  temp: number;
+  feelsLike: number;
+  humidity: number;
+  wind: number;
+  min: number;
+  max: number;
+  code: number;
+  isDay: boolean;
+  updatedAt: string;
+}
+
 // ============================================
 // DATOS INICIALES Y PALETAS (sin tonos rosados)
 // ============================================
@@ -50,6 +69,14 @@ const STORAGE_KEYS = {
   scriptToken: "home_apps_script_token",
   apps: "home_apps",
   events: "home_events",
+  weatherCity: "home_weather_city",
+};
+
+const DEFAULT_LOCATION: WeatherLocation = {
+  name: "La Paz",
+  country: "Bolivia",
+  lat: -16.5,
+  lon: -68.15,
 };
 
 const COLOR_PALETTES: ColorPalette[] = [
@@ -189,6 +216,24 @@ const WEEKDAYS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sa", "Do"];
 // ============================================
 // UTILIDADES
 // ============================================
+function describeWeather(code: number, isDay: boolean): { icon: string; label: string } {
+  if (code === 0) return { icon: isDay ? "☀️" : "🌙", label: "Despejado" };
+  if (code === 1) return { icon: isDay ? "🌤️" : "🌙", label: "Mayormente despejado" };
+  if (code === 2) return { icon: isDay ? "⛅" : "☁️", label: "Parcialmente nublado" };
+  if (code === 3) return { icon: "☁️", label: "Nublado" };
+  if (code === 45 || code === 48) return { icon: "🌫️", label: "Niebla" };
+  if (code === 51 || code === 53 || code === 55) return { icon: "🌦️", label: "Llovizna" };
+  if (code === 56 || code === 57) return { icon: "🌧️", label: "Llovizna helada" };
+  if (code === 61 || code === 63 || code === 65) return { icon: "🌧️", label: "Lluvia" };
+  if (code === 66 || code === 67) return { icon: "🌧️", label: "Lluvia helada" };
+  if (code === 71 || code === 73 || code === 75 || code === 77) return { icon: "🌨️", label: "Nieve" };
+  if (code === 80 || code === 81 || code === 82) return { icon: "🌧️", label: "Chubascos" };
+  if (code === 85 || code === 86) return { icon: "🌨️", label: "Chubascos de nieve" };
+  if (code === 95) return { icon: "⛈️", label: "Tormenta eléctrica" };
+  if (code === 96 || code === 99) return { icon: "⛈️", label: "Tormenta con granizo" };
+  return { icon: isDay ? "🌤️" : "🌙", label: "Clima variable" };
+}
+
 function pickRandomPalette(excludeId?: string | null): ColorPalette {
   const pool = excludeId ? COLOR_PALETTES.filter((p) => p.id !== excludeId) : COLOR_PALETTES;
   return pool[Math.floor(Math.random() * pool.length)];
@@ -394,6 +439,13 @@ const TrashIcon = () => (
   </svg>
 );
 
+const MapPinIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+    <circle cx="12" cy="10" r="3" />
+  </svg>
+);
+
 // ============================================
 // COMPONENTE PRINCIPAL
 // ============================================
@@ -418,6 +470,15 @@ export default function App() {
   // Búsqueda
   const [searchQuery, setSearchQuery] = useState("");
   const [listening, setListening] = useState(false);
+
+  // Clima (Open-Meteo, gratis y sin API key)
+  const [weatherLocation, setWeatherLocation] = useState<WeatherLocation>(() =>
+    loadJson<WeatherLocation>(STORAGE_KEYS.weatherCity, DEFAULT_LOCATION)
+  );
+  const [cityInput, setCityInput] = useState(weatherLocation.name);
+  const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [weatherLoading, setWeatherLoading] = useState(false);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
 
   // Correo
   const [emails, setEmails] = useState<EmailItem[]>(DEMO_EMAILS);
@@ -462,7 +523,7 @@ export default function App() {
     localStorage.setItem(STORAGE_KEYS.palette, palette.id);
   }, [theme, palette]);
 
-  // Guardar apps y eventos
+  // Guardar apps, eventos y ubicación del clima
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.apps, JSON.stringify(apps));
   }, [apps]);
@@ -470,6 +531,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.events, JSON.stringify(events));
   }, [events]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.weatherCity, JSON.stringify(weatherLocation));
+  }, [weatherLocation]);
 
   // Reloj
   useEffect(() => {
@@ -507,6 +572,46 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showSettings, showAddApp]);
+
+  // Obtener clima desde Open-Meteo
+  const fetchWeather = useCallback(async (loc: WeatherLocation) => {
+    setWeatherLoading(true);
+    setWeatherError(null);
+
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("No se pudo obtener el clima.");
+      const data = await response.json();
+
+      if (!data.current || !data.daily) {
+        throw new Error("Respuesta de clima incompleta.");
+      }
+
+      setWeather({
+        temp: Math.round(data.current.temperature_2m),
+        feelsLike: Math.round(data.current.apparent_temperature),
+        humidity: Math.round(data.current.relative_humidity_2m),
+        wind: Math.round(data.current.wind_speed_10m),
+        max: Math.round(data.daily.temperature_2m_max[0]),
+        min: Math.round(data.daily.temperature_2m_min[0]),
+        code: Number(data.current.weather_code),
+        isDay: data.current.is_day === 1,
+        updatedAt: new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }),
+      });
+    } catch (err: any) {
+      setWeatherError(err?.message || "Error al cargar el clima.");
+    } finally {
+      setWeatherLoading(false);
+    }
+  }, []);
+
+  // Cargar clima al iniciar y refrescar cada 20 min
+  useEffect(() => {
+    fetchWeather(weatherLocation);
+    const id = setInterval(() => fetchWeather(weatherLocation), 20 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [fetchWeather, weatherLocation]);
 
   // Obtener correos (y eventos opcionales) desde Apps Script
   const fetchFromScript = useCallback(async () => {
@@ -586,7 +691,7 @@ export default function App() {
     }
   }, []);
 
-  // Auto-cargar al iniciar y refrescar cada 5 min si está configurado
+  // Auto-cargar correos al iniciar y refrescar cada 5 min si está configurado
   useEffect(() => {
     if (!localStorage.getItem(STORAGE_KEYS.scriptUrl)) return;
     fetchFromScript();
@@ -630,11 +735,41 @@ export default function App() {
     recognition.start();
   };
 
-  // Guardar ajustes
-  const saveSettings = () => {
+  // Abrir modal de configuración
+  const openSettings = () => {
+    setNameInput(userName);
+    setCityInput(weatherLocation.name);
+    setShowSettings(true);
+  };
+
+  // Guardar ajustes (nombre, ciudad del clima y correo)
+  const saveSettings = async () => {
     const cleanName = nameInput.trim();
     setUserName(cleanName);
     localStorage.setItem(STORAGE_KEYS.name, cleanName);
+
+    // Actualizar ciudad del clima si cambió
+    const cleanCity = cityInput.trim();
+    if (cleanCity && cleanCity.toLowerCase() !== weatherLocation.name.toLowerCase()) {
+      try {
+        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanCity)}&count=1&language=es&format=json`;
+        const geoRes = await fetch(geoUrl);
+        const geoData = await geoRes.json();
+        if (geoData.results && geoData.results.length > 0) {
+          const hit = geoData.results[0];
+          setWeatherLocation({
+            name: hit.name,
+            country: hit.country || "",
+            lat: hit.latitude,
+            lon: hit.longitude,
+          });
+        } else {
+          setWeatherError(`No se encontró la ciudad "${cleanCity}".`);
+        }
+      } catch {
+        setWeatherError("No se pudo buscar la ciudad del clima.");
+      }
+    }
 
     const cleanUrl = scriptUrl.trim();
     const cleanToken = scriptToken.trim();
@@ -771,6 +906,8 @@ export default function App() {
       : dt.toLocaleDateString("es-ES", { day: "numeric", month: "long" });
   })();
 
+  const weatherInfo = weather ? describeWeather(weather.code, weather.isDay) : null;
+
   return (
     <div className="page">
       {/* Encabezado */}
@@ -807,21 +944,15 @@ export default function App() {
           </button>
           <button
             className="icon-btn bordered"
-            onClick={() => {
-              setNameInput(userName);
-              setShowSettings(true);
-            }}
+            onClick={openSettings}
             title="Configuración"
           >
             <SettingsIcon />
           </button>
           <button
             className="avatar"
-            onClick={() => {
-              setNameInput(userName);
-              setShowSettings(true);
-            }}
-            title="Configurar perfil y correo"
+            onClick={openSettings}
+            title="Configurar perfil, ciudad y correo"
           >
             {userName ? getInitial(userName) : "U"}
           </button>
@@ -855,6 +986,69 @@ export default function App() {
           </button>
         </form>
       </div>
+
+      {/* Widget del clima */}
+      <section className="weather-card" aria-label="Clima actual">
+        <div className="weather-main">
+          <div className="weather-emoji">
+            {weatherInfo ? weatherInfo.icon : "🌤️"}
+          </div>
+          <div className="weather-temp">
+            {weather ? `${weather.temp}°C` : "--°C"}
+          </div>
+          <div className="weather-meta">
+            <span className="weather-city">
+              {weatherLocation.name}
+              {weatherLocation.country ? `, ${weatherLocation.country}` : ""}
+            </span>
+            <span className="weather-desc">
+              {weatherLoading && !weather
+                ? "Cargando clima..."
+                : weatherInfo
+                ? `${weatherInfo.label}${weather ? ` · Act. ${weather.updatedAt}` : ""}`
+                : "Sin datos"}
+            </span>
+          </div>
+        </div>
+
+        <div className="weather-right">
+          {weatherError ? (
+            <span className="weather-error">{weatherError}</span>
+          ) : (
+            weather && (
+              <div className="weather-stats">
+                <span className="weather-pill">
+                  Sensación <strong>{weather.feelsLike}°</strong>
+                </span>
+                <span className="weather-pill">
+                  Máx <strong>{weather.max}°</strong> / Mín <strong>{weather.min}°</strong>
+                </span>
+                <span className="weather-pill">
+                  Humedad <strong>{weather.humidity}%</strong>
+                </span>
+                <span className="weather-pill">
+                  Viento <strong>{weather.wind} km/h</strong>
+                </span>
+              </div>
+            )
+          )}
+          <button
+            className="icon-btn"
+            onClick={openSettings}
+            title="Cambiar ciudad"
+          >
+            <MapPinIcon />
+          </button>
+          <button
+            className="icon-btn"
+            onClick={() => fetchWeather(weatherLocation)}
+            disabled={weatherLoading}
+            title="Actualizar clima"
+          >
+            <RefreshIcon spinning={weatherLoading} />
+          </button>
+        </div>
+      </section>
 
       {/* Dashboard principal */}
       <main className="grid">
@@ -896,7 +1090,7 @@ export default function App() {
                 <strong>Mostrando vista de ejemplo</strong>
                 <span>Conecta tu Gmail con Apps Script cuando quieras.</span>
               </div>
-              <button className="btn btn-primary btn-sm" onClick={() => setShowSettings(true)}>
+              <button className="btn btn-primary btn-sm" onClick={openSettings}>
                 Conectar
               </button>
             </div>
@@ -1163,10 +1357,22 @@ export default function App() {
               <input
                 type="text"
                 className="input"
-                placeholder="Ej. Carlos"
+                placeholder="Ej. Julián"
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
               />
+            </div>
+
+            <div className="field">
+              <label>Ciudad para el clima</label>
+              <input
+                type="text"
+                className="input"
+                placeholder="Ej. La Paz, Santa Cruz, Cochabamba..."
+                value={cityInput}
+                onChange={(e) => setCityInput(e.target.value)}
+              />
+              <small>Datos en vivo gracias a Open-Meteo (sin API key).</small>
             </div>
 
             <hr className="divider" />
