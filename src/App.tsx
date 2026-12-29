@@ -359,6 +359,19 @@ const MailIcon = () => (
   </svg>
 );
 
+const CheckIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="20 6 9 17 4 12" />
+  </svg>
+);
+
+const MailUnreadIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="2" y="5" width="20" height="14" rx="2" />
+    <path d="m22 7-10 5.5L2 7" />
+  </svg>
+);
+
 const CalendarIcon = () => (
   <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <rect x="3" y="4" width="18" height="18" rx="2" />
@@ -461,7 +474,7 @@ const MapPinIcon = () => (
 export default function App() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Refs para sincronización segura (evita sobrescribir datos de la nube antes de leer)
+  // Refs para sincronización segura
   const hasSyncedInitialRef = useRef(false);
   const lastFetchTimeRef = useRef(0);
   const pushTimerRef = useRef<number | null>(null);
@@ -494,10 +507,13 @@ export default function App() {
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
 
-  // Correo y estado de sincronización en la nube
+  // Correo y estado de sincronización
   const [emails, setEmails] = useState<EmailItem[]>(DEMO_EMAILS);
   const [emailsLoading, setEmailsLoading] = useState(false);
   const [emailsError, setEmailsError] = useState<string | null>(null);
+  const [mailFilter, setMailFilter] = useState<"all" | "unread">("all");
+  const [mailSearch, setMailSearch] = useState("");
+  const [togglingEmailId, setTogglingEmailId] = useState<string | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [lastFetch, setLastFetch] = useState<Date | null>(null);
   const [syncStatus, setSyncStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -525,7 +541,7 @@ export default function App() {
   const [newAppUrl, setNewAppUrl] = useState("");
   const [newAppIcon, setNewAppIcon] = useState("🔗");
 
-  // Mantener refs actualizados con los últimos valores locales
+  // Refs actualizados
   const appsRef = useRef(apps);
   const eventsRef = useRef(events);
   const userNameRef = useRef(userName);
@@ -599,7 +615,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showSettings, showAddApp]);
 
-  // Subir cambios locales a Google Apps Script (text/plain evita CORS preflight)
+  // Subir cambios locales a Google Apps Script
   const pushSyncNow = useCallback(async (override?: SyncPayload) => {
     const savedUrl = localStorage.getItem(STORAGE_KEYS.scriptUrl)?.trim();
     const savedToken = localStorage.getItem(STORAGE_KEYS.scriptToken)?.trim();
@@ -630,7 +646,7 @@ export default function App() {
       try {
         data = JSON.parse(text);
       } catch {
-        throw new Error("Actualiza tu Code.gs a la versión 4.0 para sincronizar.");
+        throw new Error("Actualiza tu Code.gs a la versión 4.1 para sincronizar.");
       }
       if (!data.success) throw new Error(data.error || "Error al sincronizar.");
       setSyncStatus("saved");
@@ -655,7 +671,56 @@ export default function App() {
     [pushSyncNow]
   );
 
-  // Obtener clima desde Open-Meteo
+  // Marcar correo como leído / no leído (actualización inmediata + Gmail real)
+  const toggleEmailRead = async (email: EmailItem) => {
+    const nextUnread = !email.unread;
+    const savedUrl = localStorage.getItem(STORAGE_KEYS.scriptUrl)?.trim();
+    const savedToken = localStorage.getItem(STORAGE_KEYS.scriptToken)?.trim();
+
+    // Actualización inmediata en pantalla
+    setEmails((prev) =>
+      prev.map((item) => (item.id === email.id ? { ...item, unread: nextUnread } : item))
+    );
+
+    if (!savedUrl) return; // En modo demo queda solo local
+
+    setTogglingEmailId(email.id);
+    setEmailsError(null);
+
+    try {
+      const res = await fetch(savedUrl, {
+        method: "POST",
+        redirect: "follow",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          token: savedToken || "",
+          action: "markRead",
+          threadId: email.threadId || email.id,
+          read: !nextUnread,
+        }),
+      });
+      const text = await res.text();
+      let data: any;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error("Actualiza tu Code.gs a la versión 4.1 para marcar correos en Gmail.");
+      }
+      if (!data.success) {
+        throw new Error(data.error || "No se pudo actualizar el estado en Gmail.");
+      }
+    } catch (err: any) {
+      // Revertir si falló en el servidor
+      setEmails((prev) =>
+        prev.map((item) => (item.id === email.id ? { ...item, unread: email.unread } : item))
+      );
+      setEmailsError(err?.message || "No se pudo marcar el correo.");
+    } finally {
+      setTogglingEmailId(null);
+    }
+  };
+
+  // Clima desde Open-Meteo
   const fetchWeather = useCallback(async (loc: WeatherLocation) => {
     setWeatherLoading(true);
     setWeatherError(null);
@@ -691,7 +756,7 @@ export default function App() {
     return () => clearInterval(id);
   }, [fetchWeather, weatherLocation]);
 
-  // Obtener correos, eventos de Google Calendar y datos sincronizados
+  // Obtener correos, Google Calendar y datos sincronizados
   const fetchFromScript = useCallback(async () => {
     const savedUrl = localStorage.getItem(STORAGE_KEYS.scriptUrl)?.trim();
     const savedToken = localStorage.getItem(STORAGE_KEYS.scriptToken)?.trim();
@@ -754,7 +819,6 @@ export default function App() {
         );
       }
 
-      // Sincronización en la nube (Code.gs v4.0)
       if ("sync" in data) {
         if (data.sync && typeof data.sync === "object") {
           if (Array.isArray(data.sync.apps)) {
@@ -779,7 +843,6 @@ export default function App() {
             `Sincronizado · ${new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`
           );
         } else if (data.sync === null) {
-          // Primera vez con v4.0: la nube está vacía → subir datos actuales de este dispositivo
           hasSyncedInitialRef.current = true;
           await pushSyncNow();
         }
@@ -801,7 +864,6 @@ export default function App() {
     }
   }, [pushSyncNow]);
 
-  // Auto-cargar al iniciar, refrescar cada 5 min y al volver a la pestaña (> 60 s)
   useEffect(() => {
     if (!localStorage.getItem(STORAGE_KEYS.scriptUrl)) return;
     fetchFromScript();
@@ -820,7 +882,22 @@ export default function App() {
     };
   }, [fetchFromScript]);
 
-  // Acciones de búsqueda
+  // Filtro y búsqueda dentro de los 30 correos
+  const normalizedMailQuery = mailSearch.trim().toLowerCase();
+  const filteredEmails = emails
+    .filter((email) => (mailFilter === "unread" ? email.unread : true))
+    .filter((email) => {
+      if (!normalizedMailQuery) return true;
+      return (
+        email.sender.toLowerCase().includes(normalizedMailQuery) ||
+        email.senderEmail.toLowerCase().includes(normalizedMailQuery) ||
+        email.subject.toLowerCase().includes(normalizedMailQuery) ||
+        email.preview.toLowerCase().includes(normalizedMailQuery)
+      );
+    })
+    .slice(0, 30);
+
+  // Acciones de búsqueda general
   const handleSearch = (e?: React.FormEvent) => {
     e?.preventDefault();
     const q = searchQuery.trim();
@@ -1196,7 +1273,7 @@ export default function App() {
 
       {/* Dashboard principal */}
       <main className="grid">
-        {/* Columna izquierda: Correo */}
+        {/* Columna izquierda: Correo mejorado */}
         <section className="card">
           <div className="card-header">
             <div className="card-title">
@@ -1240,6 +1317,46 @@ export default function App() {
             </div>
           )}
 
+          {/* Filtros y buscador de correo */}
+          <div className="mail-toolbar">
+            <div className="mail-tabs">
+              <button
+                type="button"
+                className={`mail-tab ${mailFilter === "all" ? "active" : ""}`}
+                onClick={() => setMailFilter("all")}
+              >
+                Todos ({emails.length})
+              </button>
+              <button
+                type="button"
+                className={`mail-tab ${mailFilter === "unread" ? "active" : ""}`}
+                onClick={() => setMailFilter("unread")}
+              >
+                No leídos ({unreadCount})
+              </button>
+            </div>
+
+            <div className="mail-search-wrap">
+              <input
+                type="text"
+                className="mail-search-input"
+                placeholder="Filtrar por remitente o asunto..."
+                value={mailSearch}
+                onChange={(e) => setMailSearch(e.target.value)}
+              />
+              {mailSearch && (
+                <button
+                  type="button"
+                  className="mail-search-clear"
+                  onClick={() => setMailSearch("")}
+                  title="Limpiar filtro"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          </div>
+
           {emailsLoading ? (
             <div className="loader-wrap">
               <div className="spinner" />
@@ -1248,8 +1365,14 @@ export default function App() {
             <div className="mail-list">
               {emails.length === 0 ? (
                 <p className="empty-state">No hay correos para mostrar.</p>
+              ) : filteredEmails.length === 0 ? (
+                <p className="empty-state">
+                  {mailSearch.trim()
+                    ? "Sin coincidencias para tu filtro."
+                    : "¡Todo al día! No tienes correos sin leer."}
+                </p>
               ) : (
-                emails.slice(0, 30).map((email) => {
+                filteredEmails.map((email) => {
                   const href = email.threadId
                     ? `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(email.threadId)}`
                     : email.senderEmail
@@ -1257,30 +1380,43 @@ export default function App() {
                     : "https://mail.google.com";
 
                   return (
-                    <a
-                      key={email.id}
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mail-item"
-                    >
-                      <div className="mail-avatar" style={{ background: email.color }}>
-                        {getInitial(email.sender)}
-                      </div>
-                      <div className="mail-content">
-                        <div className="mail-top">
-                          <span className={`mail-sender ${email.unread ? "unread" : ""}`}>
-                            {email.sender}
-                          </span>
-                          <span className="mail-time">{formatEmailDate(email.date)}</span>
+                    <div key={email.id} className="mail-item">
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mail-link"
+                      >
+                        <div className="mail-avatar" style={{ background: email.color }}>
+                          {getInitial(email.sender)}
                         </div>
-                        <div className={`mail-subject ${email.unread ? "unread" : ""}`}>
-                          {email.subject}
+                        <div className="mail-content">
+                          <div className="mail-top">
+                            <div className="mail-sender-row">
+                              {email.unread && <span className="unread-dot" />}
+                              <span className={`mail-sender ${email.unread ? "unread" : ""}`}>
+                                {email.sender}
+                              </span>
+                            </div>
+                            <span className="mail-time">{formatEmailDate(email.date)}</span>
+                          </div>
+                          <div className={`mail-subject ${email.unread ? "unread" : ""}`}>
+                            {email.subject}
+                          </div>
+                          <div className="mail-preview">{email.preview}</div>
                         </div>
-                        <div className="mail-preview">{email.preview}</div>
-                      </div>
-                      {email.unread && <span className="unread-dot" />}
-                    </a>
+                      </a>
+                      <button
+                        type="button"
+                        className={`mail-read-btn ${email.unread ? "is-unread" : ""}`}
+                        onClick={() => toggleEmailRead(email)}
+                        disabled={togglingEmailId === email.id}
+                        title={email.unread ? "Marcar como leído" : "Marcar como no leído"}
+                        aria-label={email.unread ? "Marcar como leído" : "Marcar como no leído"}
+                      >
+                        {email.unread ? <CheckIcon /> : <MailUnreadIcon />}
+                      </button>
+                    </div>
                   );
                 })
               )}
